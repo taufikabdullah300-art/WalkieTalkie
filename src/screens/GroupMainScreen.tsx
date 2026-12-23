@@ -48,6 +48,7 @@ import { Avatar } from '../components/Avatar';
 interface GroupMainScreenProps {
   group: Group;
   currentUser: User;
+  isOnlineMode?: boolean;
   members: GroupMember[];
   users: User[];
   voiceBroadcasts: VoiceBroadcast[];
@@ -60,10 +61,11 @@ interface GroupMainScreenProps {
   onOpenInvite: () => void;
   onOpenVoiceHistory: () => void;
   onOpenAlertHistory: () => void;
-  onStartSpeaking: () => boolean;
+  onStartSpeaking: () => boolean | Promise<boolean>;
   onStopSpeaking: (payload: {
     durationSec: number;
     audioDataUrl?: string;
+    audioBlob?: Blob;
     isSimulated: boolean;
     note?: string;
   }) => void;
@@ -84,6 +86,7 @@ const WAVE_BARS = [0.45, 0.8, 0.55, 1, 0.72, 0.9, 0.5, 0.82, 0.6, 0.95, 0.68, 0.
 export function GroupMainScreen({
   group,
   currentUser,
+  isOnlineMode = false,
   members,
   users,
   voiceBroadcasts,
@@ -262,6 +265,7 @@ export function GroupMainScreen({
           onStopSpeaking({
             durationSec: elapsedSec,
             audioDataUrl: typeof reader.result === 'string' ? reader.result : undefined,
+            audioBlob: blob,
             isSimulated: false,
           });
         };
@@ -291,7 +295,7 @@ export function GroupMainScreen({
       return;
     }
 
-    const acquired = onStartSpeaking();
+    const acquired = await onStartSpeaking();
     if (!acquired) return;
 
     isHoldingRef.current = true;
@@ -396,8 +400,9 @@ export function GroupMainScreen({
     stopAudioRef.current?.();
     setPlayingId(vc.id);
 
-    if (vc.audioDataUrl) {
-      const audio = new Audio(vc.audioDataUrl);
+    const playbackSrc = vc.audioUrl || vc.audioDataUrl;
+    if (playbackSrc) {
+      const audio = new Audio(playbackSrc);
       audio.volume = Math.max(0, Math.min(1, settings.speakerVolume / 100));
       audio.onended = () => {
         playEndBeep(settings.beepEnabled, settings.speakerVolume);
@@ -480,7 +485,7 @@ export function GroupMainScreen({
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] flex flex-col">
       {/* Compact sticky top bar */}
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -494,7 +499,11 @@ export function GroupMainScreen({
             <div className="min-w-0">
               <h1 className="text-base font-bold text-white truncate">{group.name}</h1>
               <p className="text-[11px] text-[#9BA5B4] truncate">
-                Mode Demo · {groupMemberRows.filter((r) => r.member.isOnline).length}/{groupMemberRows.length} online
+                <span className={isOnlineMode ? 'text-emerald-400' : 'text-amber-300'}>
+                  {isOnlineMode ? 'Online Firebase' : 'Mode Demo'}
+                </span>
+                {' · '}
+                {groupMemberRows.filter((r) => r.member.isOnline).length}/{groupMemberRows.length} online
               </p>
             </div>
           </div>

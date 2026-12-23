@@ -50,8 +50,9 @@ export function VoiceHistoryScreen({
     stopRef.current?.();
     setPlayingId(vc.id);
 
-    if (vc.audioDataUrl) {
-      const audio = new Audio(vc.audioDataUrl);
+    const playbackSrc = vc.audioUrl || vc.audioDataUrl;
+    if (playbackSrc) {
+      const audio = new Audio(playbackSrc);
       audio.volume = Math.max(0, Math.min(1, settings.speakerVolume / 100));
       audio.onended = () => {
         playEndBeep(settings.beepEnabled, settings.speakerVolume);
@@ -77,7 +78,7 @@ export function VoiceHistoryScreen({
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -196,7 +197,7 @@ export function AlertHistoryScreen({
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center gap-3">
           <button
             type="button"

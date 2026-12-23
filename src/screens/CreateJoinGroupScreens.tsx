@@ -5,7 +5,7 @@ import { QrCodeCanvas } from '../components/QrCodeCanvas';
 
 interface CreateGroupScreenProps {
   onBack: () => void;
-  onCreate: (payload: { name: string; description: string; area: string; photoUrl?: string }) => Group;
+  onCreate: (payload: { name: string; description: string; area: string; photoUrl?: string }) => Group | Promise<Group | null>;
 }
 
 export function CreateGroupScreen({ onBack, onCreate }: CreateGroupScreenProps) {
@@ -14,6 +14,7 @@ export function CreateGroupScreen({ onBack, onCreate }: CreateGroupScreenProps) 
   const [area, setArea] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [createdGroup, setCreatedGroup] = useState<Group | null>(null);
 
   const handlePhoto = (e: ChangeEvent<HTMLInputElement>) => {
@@ -30,20 +31,31 @@ export function CreateGroupScreen({ onBack, onCreate }: CreateGroupScreenProps) 
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     if (!name.trim() || !description.trim() || !area.trim()) {
       setError('Nama group, deskripsi, dan wilayah / lokasi group wajib diisi.');
       return;
     }
-    const grp = onCreate({
-      name: name.trim(),
-      description: description.trim(),
-      area: area.trim(),
-      photoUrl,
-    });
-    setCreatedGroup(grp);
+    setSubmitting(true);
+    try {
+      const grp = await onCreate({
+        name: name.trim(),
+        description: description.trim(),
+        area: area.trim(),
+        photoUrl,
+      });
+      if (grp) {
+        setCreatedGroup(grp);
+      } else {
+        setError('Gagal membuat group. Silakan coba lagi.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat group.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (createdGroup) {
@@ -170,10 +182,11 @@ export function CreateGroupScreen({ onBack, onCreate }: CreateGroupScreenProps) 
 
           <button
             type="submit"
-            className="w-full h-13 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            disabled={submitting}
+            className="w-full h-13 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Plus className="w-5 h-5" />
-            <span>Buat Group Pusat</span>
+            <span>{submitting ? 'Membuat Group...' : 'Buat Group Pusat'}</span>
           </button>
         </form>
       </div>
@@ -184,7 +197,7 @@ export function CreateGroupScreen({ onBack, onCreate }: CreateGroupScreenProps) 
 interface JoinGroupScreenProps {
   availableGroups: Group[];
   onBack: () => void;
-  onJoinByCode: (code: string) => { ok: boolean; message: string };
+  onJoinByCode: (code: string) => { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>;
 }
 
 export function JoinGroupScreen({
@@ -195,17 +208,23 @@ export function JoinGroupScreen({
   const [code, setCode] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [showScanner, setShowScanner] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const cleaned = code.replace(/^SIAGATALKIE:/i, '').trim().toUpperCase();
     if (cleaned.length !== 6) {
       setFeedback({ ok: false, message: 'Kode undangan harus tepat 6 karakter.' });
       return;
     }
-    const res = onJoinByCode(cleaned);
-    setFeedback(res);
-    if (res.ok) setCode('');
+    setSubmitting(true);
+    try {
+      const res = await onJoinByCode(cleaned);
+      setFeedback(res);
+      if (res.ok) setCode('');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -259,35 +278,38 @@ export function JoinGroupScreen({
 
           <button
             type="submit"
-            className="w-full h-13 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+            disabled={submitting}
+            className="w-full h-13 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <KeyRound className="w-5 h-5" />
-            <span>Kirim Permintaan Bergabung</span>
+            <span>{submitting ? 'Mengirim Permintaan...' : 'Kirim Permintaan Bergabung'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowScanner((v) => !v)}
-            className="w-full h-12 rounded-xl bg-[#1A2027] hover:bg-[#222A33] border border-[#2A333E] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <QrCode className="w-5 h-5 text-amber-400" />
-            <span>{showScanner ? 'Tutup Simulasi Scan QR' : 'Scan QR Code Undangan'}</span>
-          </button>
+          {availableGroups.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowScanner((v) => !v)}
+              className="w-full h-12 rounded-xl bg-[#1A2027] hover:bg-[#222A33] border border-[#2A333E] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <QrCode className="w-5 h-5 text-amber-400" />
+              <span>{showScanner ? 'Tutup Simulasi Scan QR' : 'Scan QR Code Undangan'}</span>
+            </button>
+          )}
 
           {showScanner && (
             <div className="p-4 rounded-2xl bg-[#0B0D10] border border-[#252C35] space-y-3">
               <p className="text-xs text-[#9BA5B4] leading-relaxed">
-                Pada aplikasi Android native, tombol ini membuka kamera ML Kit / CameraX QR Scanner. Di Mode Demo browser, pilih salah satu kode QR group berikut untuk simulasi scan:
+                Pilih kode QR group untuk simulasi scan cepat:
               </p>
               <div className="grid grid-cols-1 gap-2">
                 {availableGroups.map((g) => (
                   <button
                     key={g.id}
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       setCode(g.inviteCode);
                       setShowScanner(false);
-                      const res = onJoinByCode(g.inviteCode);
+                      const res = await onJoinByCode(g.inviteCode);
                       setFeedback(res);
                     }}
                     className="p-3 rounded-xl bg-[#13171C] hover:bg-[#1A2027] border border-[#252C35] text-left flex items-center justify-between gap-3 cursor-pointer"

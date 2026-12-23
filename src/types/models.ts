@@ -67,8 +67,10 @@ export interface VoiceBroadcast {
   senderPhotoUrl?: string;
   durationSec: number;
   createdAt: string;
-  /** URL data audio hasil rekaman mikrofon lokal. Pada produksi gunakan URL Firebase Storage. */
+  /** URL data audio hasil rekaman mikrofon lokal. */
   audioDataUrl?: string;
+  /** URL download Firebase Storage untuk siaran suara online antar HP. */
+  audioUrl?: string;
   /** Label penanda jika rekaman disimulasikan karena mikrofon diblokir atau data awal demo. */
   note?: string;
   isSimulated?: boolean;

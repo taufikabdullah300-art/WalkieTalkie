@@ -15,6 +15,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface HomeScreenProps {
   currentUser: User;
+  isOnlineMode?: boolean;
   groups: Group[];
   members: GroupMember[];
   alerts: Alert[];
@@ -27,6 +28,7 @@ interface HomeScreenProps {
 
 export function HomeScreen({
   currentUser,
+  isOnlineMode = false,
   groups,
   members,
   alerts,
@@ -43,7 +45,7 @@ export function HomeScreen({
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-24 lg:pb-12">
       {/* Compact top bar */}
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/92 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/92 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Radio className="w-6 h-6 text-emerald-400 shrink-0" />
@@ -82,8 +84,8 @@ export function HomeScreen({
         {/* Welcome + action buttons */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-5 pb-6 border-b border-[#1E252D]">
           <div>
-            <p className="text-xs text-[#9BA5B4]">
-              Mode Demo Lokal · {currentUser.role} · {currentUser.area}
+            <p className={`text-xs ${isOnlineMode ? 'text-emerald-400' : 'text-amber-300'}`}>
+              {isOnlineMode ? 'Online Firebase' : 'Mode Demo Lokal'} · {currentUser.role} · {currentUser.area}
             </p>
             <h1 className="mt-1.5 text-2xl sm:text-3xl font-bold text-white text-balance">
               Halo, {currentUser.fullName}

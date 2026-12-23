@@ -18,6 +18,7 @@ const USER_ROLES: UserRole[] = ['Warga', 'Satpam', 'Ketua RT', 'Admin', 'Lainnya
 
 interface LoginScreenProps {
   demoUsers: User[];
+  onGoogleLogin: () => Promise<string | null>;
   onLogin: (email: string, password: string) => string | null;
   onQuickDemoLogin: (userId: string) => void;
   onGoRegister: () => void;
@@ -25,6 +26,7 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   demoUsers,
+  onGoogleLogin,
   onLogin,
   onQuickDemoLogin,
   onGoRegister,
@@ -33,7 +35,16 @@ export function LoginScreen({
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+
+  const handleGoogleClick = async () => {
+    setError('');
+    setGoogleLoading(true);
+    const err = await onGoogleLogin();
+    setGoogleLoading(false);
+    if (err) setError(err);
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -49,7 +60,7 @@ export function LoginScreen({
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] flex items-center justify-center px-4 py-8 lg:px-10">
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-        {/* Left column: clear brand context on desktop, compact on mobile */}
+        {/* Left column: Online Firebase Sign-In & Brand */}
         <section className="lg:col-span-6 bg-[#13171C] border border-[#252C35] rounded-3xl p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-3.5">
@@ -68,7 +79,7 @@ export function LoginScreen({
               )}
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">Siaga Talkie</h1>
-                <p className="text-xs text-[#9BA5B4]">Mode Demo Lokal · Siap Firebase</p>
+                <p className="text-xs text-emerald-400">Online Firebase · Multi-HP Real-Time</p>
               </div>
             </div>
 
@@ -76,13 +87,28 @@ export function LoginScreen({
               Satu tombol untuk koordinasi aman seluruh lingkungan.
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#9BA5B4] leading-relaxed">
-              Tekan dan tahan untuk berbicara langsung ke seluruh anggota pos ronda atau kirim peringatan Hijau, Kuning, dan Merah dalam hitungan detik.
+              Masuk dengan akun Google untuk terhubung online antar HP: buat Group Pusat, undang warga lewat kode/QR, bicara PTT, dan kirim peringatan Hijau, Kuning, serta Merah secara real-time.
             </p>
+
+            <button
+              type="button"
+              onClick={handleGoogleClick}
+              disabled={googleLoading}
+              className="mt-6 w-full h-13 px-5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 active:scale-[0.98] text-[#0B0D10] font-bold text-base flex items-center justify-center gap-3 transition-all cursor-pointer shadow-lg"
+            >
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+              </svg>
+              <span>{googleLoading ? 'Menghubungkan...' : 'Masuk Online dengan Google'}</span>
+            </button>
           </div>
 
           <div className="mt-8 pt-6 border-t border-[#252C35]">
             <p className="text-xs font-medium text-[#9BA5B4] mb-3">
-              Pilih akun cepat Mode Demo (tanpa perlu mengetik):
+              Atau coba cepat Mode Demo Lokal (tanpa internet antar HP):
             </p>
             <div className="grid grid-cols-1 gap-2.5">
               {demoUsers.slice(0, 3).map((u) => (
@@ -90,7 +116,7 @@ export function LoginScreen({
                   key={u.id}
                   type="button"
                   onClick={() => onQuickDemoLogin(u.id)}
-                  className="w-full min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-[#1A2027] hover:bg-[#222A33] border border-[#2A333E] flex items-center gap-3 text-left transition-colors cursor-pointer"
+                  className="w-full min-h-[54px] px-3.5 py-2 rounded-2xl bg-[#1A2027] hover:bg-[#222A33] border border-[#2A333E] flex items-center gap-3 text-left transition-colors cursor-pointer"
                 >
                   <Avatar name={u.fullName} src={u.photoUrl} size="sm" />
                   <div className="flex-1 min-w-0">
@@ -99,23 +125,22 @@ export function LoginScreen({
                       <span className="font-mono text-emerald-400">{u.callsign}</span>
                       {' · '}
                       {u.role}
-                      {' · '}
-                      {u.area}
+                      {' · Mode Demo'}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-emerald-400 shrink-0">Masuk</span>
+                  <span className="text-xs font-semibold text-[#CBD5E1] shrink-0">Uji</span>
                 </button>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Right column: Login form */}
+        {/* Right column: Local Demo Email/Password form */}
         <section className="lg:col-span-6 bg-[#13171C] border border-[#252C35] rounded-3xl p-6 sm:p-8 flex flex-col justify-center">
           <div>
-            <h2 className="text-2xl font-bold text-white">Masuk ke Akun</h2>
+            <h2 className="text-2xl font-bold text-white">Login Email (Mode Demo)</h2>
             <p className="mt-1.5 text-sm text-[#9BA5B4]">
-              Gunakan email dan password terdaftar atau pilih akun cepat Mode Demo.
+              Untuk undang anggota antar HP secara online, gunakan tombol <strong>Masuk Online dengan Google</strong> di sebelah kiri/atas.
             </p>
           </div>
 
@@ -172,23 +197,23 @@ export function LoginScreen({
               className="w-full h-13 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-semibold text-base flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <LogIn className="w-5 h-5" />
-              <span>Masuk</span>
+              <span>Masuk Mode Demo</span>
             </button>
           </form>
 
           <p className="mt-4 text-xs text-[#7D8898] leading-relaxed">
-            Info: password default akun Mode Demo adalah <span className="font-mono text-[#CBD5E1]">demo123</span>. Autentikasi lokal ini hanya untuk uji coba sebelum Firebase Authentication dihubungkan.
+            Info: password default akun Mode Demo adalah <span className="font-mono text-[#CBD5E1]">demo123</span>.
           </p>
 
           <div className="mt-6 pt-5 border-t border-[#252C35] flex items-center justify-between gap-4">
-            <span className="text-sm text-[#9BA5B4]">Belum punya akun?</span>
+            <span className="text-sm text-[#9BA5B4]">Ingin daftar akun demo lokal?</span>
             <button
               type="button"
               onClick={onGoRegister}
               className="min-h-[44px] px-4 rounded-xl bg-[#1A2027] hover:bg-[#222A33] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <UserPlus className="w-4 h-4 text-emerald-400" />
-              <span>Daftar Akun</span>
+              <span>Daftar Demo</span>
             </button>
           </div>
         </section>

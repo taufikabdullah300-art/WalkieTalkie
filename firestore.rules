@@ -1,0 +1,475 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidPhone(phone) {
+      return phone is string && phone.size() >= 9 && phone.size() <= 20 && phone.matches('^08[1-9][0-9]{6,11}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function groupDoc(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId));
+    }
+
+    function memberPath(groupId, uid) {
+      return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() && exists(memberPath(groupId, request.auth.uid));
+    }
+
+    function isGroupAdmin(groupId) {
+      return isGroupMember(groupId) && get(memberPath(groupId, request.auth.uid)).data.role == 'admin';
+    }
+
+    function isValidRole(role) {
+      return role in ['Warga', 'Satpam', 'Ketua RT', 'Admin', 'Lainnya'];
+    }
+
+    function isValidAlertLevel(level) {
+      return level in ['HIJAU', 'KUNING', 'MERAH'];
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['userId', 'fullName', 'callsign', 'role', 'area', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'fullName', 'callsign', 'role', 'area', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 32
+        && isValidRole(data.role)
+        && data.area is string && data.area.size() <= 120
+        && isOptionalString(data, 'photoUrl', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'whatsapp', 'address', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'whatsapp', 'address', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isValidPhone(data.whatsapp)
+        && data.address is string && data.address.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data, userId, groupId) {
+      return data.keys().hasAll(['groupId', 'userId', 'groupName', 'groupArea', 'role', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['groupId', 'userId', 'groupName', 'groupArea', 'role', 'joinedAt', 'updatedAt'])
+        && data.groupId is string && data.groupId == groupId
+        && data.userId is string && data.userId == userId
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 100
+        && data.groupArea is string && data.groupArea.size() <= 120
+        && data.role in ['admin', 'member']
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteCodeDoc(data, code) {
+      return data.keys().hasAll(['inviteCode', 'groupId', 'groupName', 'groupArea', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['inviteCode', 'groupId', 'groupName', 'groupArea', 'createdBy', 'createdAt'])
+        && isValidInviteCode(code)
+        && data.inviteCode is string && data.inviteCode == code
+        && isValidId(data.groupId)
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 100
+        && data.groupArea is string && data.groupArea.size() <= 120
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroup(data, groupId) {
+      return data.keys().hasAll(['groupId', 'name', 'description', 'area', 'inviteCode', 'createdBy', 'currentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'groupId', 'name', 'description', 'area', 'inviteCode', 'photoUrl',
+          'createdBy', 'currentStatus', 'activeAlertId',
+          'activeSpeakerId', 'activeSpeakerName', 'activeSpeakerCallsign', 'activeSpeakerUntil',
+          'createdAt', 'updatedAt'
+        ])
+        && data.groupId is string && data.groupId == groupId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 400
+        && data.area is string && data.area.size() <= 120
+        && isValidInviteCode(data.inviteCode)
+        && isOptionalString(data, 'photoUrl', 1000)
+        && isValidId(data.createdBy)
+        && isValidAlertLevel(data.currentStatus)
+        && isOptionalString(data, 'activeAlertId', 128)
+        && isOptionalString(data, 'activeSpeakerId', 128)
+        && isOptionalString(data, 'activeSpeakerName', 100)
+        && isOptionalString(data, 'activeSpeakerCallsign', 32)
+        && isOptionalNumber(data, 'activeSpeakerUntil')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMember(data, groupId, memberId) {
+      return data.keys().hasAll(['memberId', 'groupId', 'userId', 'fullName', 'callsign', 'userRole', 'role', 'isOnline', 'lastAlertLevel', 'lastSeenAt', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'groupId', 'userId', 'fullName', 'callsign', 'userRole', 'photoUrl', 'role', 'isOnline', 'lastAlertLevel', 'lastSeenAt', 'joinedAt', 'updatedAt'])
+        && data.memberId is string && data.memberId == memberId
+        && data.groupId is string && data.groupId == groupId
+        && data.userId is string && data.userId == memberId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 32
+        && isValidRole(data.userRole)
+        && isOptionalString(data, 'photoUrl', 1000)
+        && data.role in ['admin', 'member']
+        && data.isOnline is bool
+        && isValidAlertLevel(data.lastAlertLevel)
+        && data.lastSeenAt is timestamp
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJoinRequest(data, groupId, requestId) {
+      return data.keys().hasAll(['requestId', 'groupId', 'userId', 'userName', 'userCallsign', 'userRole', 'inviteCode', 'status', 'requestedAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'groupId', 'userId', 'userName', 'userCallsign', 'userRole', 'inviteCode', 'photoUrl', 'status', 'requestedAt', 'updatedAt'])
+        && data.requestId is string && data.requestId == requestId
+        && data.groupId is string && data.groupId == groupId
+        && data.userId is string && data.userId == requestId
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.userCallsign is string && data.userCallsign.size() >= 2 && data.userCallsign.size() <= 32
+        && isValidRole(data.userRole)
+        && isValidInviteCode(data.inviteCode)
+        && isOptionalString(data, 'photoUrl', 1000)
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && data.requestedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneInvite(data, groupId, inviteId) {
+      return data.keys().hasAll(['inviteId', 'groupId', 'phone', 'invitedBy', 'invitedByName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inviteId', 'groupId', 'phone', 'invitedBy', 'invitedByName', 'status', 'createdAt', 'updatedAt'])
+        && data.inviteId is string && data.inviteId == inviteId
+        && data.groupId is string && data.groupId == groupId
+        && isValidPhone(data.phone)
+        && isValidId(data.invitedBy)
+        && data.invitedByName is string && data.invitedByName.size() >= 1 && data.invitedByName.size() <= 100
+        && data.status in ['DIUNDANG', 'BERGABUNG']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceBroadcast(data, groupId, broadcastId) {
+      return data.keys().hasAll(['broadcastId', 'groupId', 'senderId', 'senderName', 'senderCallsign', 'durationSec', 'isSimulated', 'createdAt'])
+        && data.keys().hasOnly(['broadcastId', 'groupId', 'senderId', 'senderName', 'senderCallsign', 'senderPhotoUrl', 'durationSec', 'audioUrl', 'note', 'isSimulated', 'createdAt'])
+        && data.broadcastId is string && data.broadcastId == broadcastId
+        && data.groupId is string && data.groupId == groupId
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderCallsign is string && data.senderCallsign.size() >= 2 && data.senderCallsign.size() <= 32
+        && isOptionalString(data, 'senderPhotoUrl', 1000)
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 300
+        && isOptionalString(data, 'audioUrl', 1000)
+        && isOptionalString(data, 'note', 300)
+        && data.isSimulated is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAlert(data, groupId, alertId) {
+      return data.keys().hasAll(['alertId', 'groupId', 'senderId', 'senderName', 'senderCallsign', 'level', 'note', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'alertId', 'groupId', 'senderId', 'senderName', 'senderCallsign', 'senderPhotoUrl',
+          'level', 'note', 'latitude', 'longitude', 'locationLabel',
+          'status', 'resolvedBy', 'resolvedByName', 'resolvedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.alertId is string && data.alertId == alertId
+        && data.groupId is string && data.groupId == groupId
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderCallsign is string && data.senderCallsign.size() >= 2 && data.senderCallsign.size() <= 32
+        && isOptionalString(data, 'senderPhotoUrl', 1000)
+        && isValidAlertLevel(data.level)
+        && data.note is string && data.note.size() <= 400
+        && isOptionalNumber(data, 'latitude')
+        && isOptionalNumber(data, 'longitude')
+        && isOptionalString(data, 'locationLabel', 200)
+        && data.status in ['AKTIF', 'DITANGANI']
+        && isOptionalString(data, 'resolvedBy', 128)
+        && isOptionalString(data, 'resolvedByName', 100)
+        && (!('resolvedAt' in data) || data.resolvedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (Public non-PII) ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'callsign', 'role', 'area', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+
+      // ---------- /users/{userId}/private/{docId} (Strict PII Owner Isolation) ----------
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['whatsapp', 'address', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // ---------- /users/{userId}/memberships/{groupId} ----------
+      match /memberships/{groupId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(groupId) && isOwner(userId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(groupId)
+          && isValidMembership(incoming(), userId, groupId)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (isOwner(userId) && incoming().role == 'admin' && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.createdBy == request.auth.uid)
+            || isGroupAdmin(groupId)
+          );
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(groupId)
+          && isValidMembership(incoming(), userId, groupId)
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && isGroupAdmin(groupId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'groupName', 'groupArea', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(groupId) && (isOwner(userId) || isGroupAdmin(groupId));
+      }
+    }
+
+    // ---------- /inviteCodes/{inviteCode} (Exact-get Lookup Only) ----------
+    match /inviteCodes/{inviteCode} {
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidInviteCodeDoc(incoming(), inviteCode)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.inviteCode == inviteCode;
+      allow update: if false;
+      allow delete: if isVerified() && isValidInviteCode(inviteCode) && isGroupAdmin(existing().groupId);
+    }
+
+    // ---------- /groups/{groupId} ----------
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && isGroupMember(groupId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().currentStatus == 'HIJAU'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(memberPath(groupId, request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode));
+      allow update: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Group Admin updating group info or resolving status back to HIJAU
+          (isGroupAdmin(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'area', 'photoUrl', 'currentStatus', 'activeAlertId', 'updatedAt']))
+          // Tier 2: Group Member updating safety status on alert submission
+          || (isGroupMember(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentStatus', 'activeAlertId', 'updatedAt']))
+          // Tier 2: Group Member acquiring or releasing PTT speaker lock
+          || (isGroupMember(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['activeSpeakerId', 'activeSpeakerName', 'activeSpeakerCallsign', 'activeSpeakerUntil', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(groupId) && isGroupAdmin(groupId);
+
+      // ---------- /groups/{groupId}/members/{memberId} ----------
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(memberId) && isGroupMember(groupId);
+        allow list: if isSignedIn() && resource.data.groupId == groupId && isGroupMember(groupId);
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberId)
+          && isValidGroupMember(incoming(), groupId, memberId)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (memberId == request.auth.uid && incoming().role == 'admin' && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.createdBy == request.auth.uid)
+            || isGroupAdmin(groupId)
+          );
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(memberId)
+          && isValidGroupMember(incoming(), groupId, memberId)
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            (isGroupAdmin(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'fullName', 'callsign', 'userRole', 'photoUrl', 'updatedAt']))
+            || (isGroupMember(groupId) && memberId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'lastAlertLevel', 'fullName', 'callsign', 'userRole', 'photoUrl', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(memberId) && isGroupAdmin(groupId);
+      }
+
+      // ---------- /groups/{groupId}/joinRequests/{requestId} ----------
+      match /joinRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(requestId) && (requestId == request.auth.uid || isGroupAdmin(groupId));
+        allow list: if isSignedIn() && resource.data.groupId == groupId && isGroupAdmin(groupId);
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(requestId)
+          && requestId == request.auth.uid
+          && isValidJoinRequest(incoming(), groupId, requestId)
+          && incoming().status == 'PENDING'
+          && incoming().requestedAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/groups/$(groupId))
+          && groupDoc(groupId).data.inviteCode == incoming().inviteCode;
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(requestId)
+          && isValidJoinRequest(incoming(), groupId, requestId)
+          && isGroupAdmin(groupId)
+          && existing().status == 'PENDING'
+          && incoming().requestedAt == existing().requestedAt
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(requestId) && (requestId == request.auth.uid || isGroupAdmin(groupId));
+      }
+
+      // ---------- /groups/{groupId}/phoneInvites/{inviteId} ----------
+      match /phoneInvites/{inviteId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(inviteId) && isGroupAdmin(groupId);
+        allow list: if isSignedIn() && resource.data.groupId == groupId && isGroupAdmin(groupId);
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(inviteId)
+          && isGroupAdmin(groupId)
+          && isValidPhoneInvite(incoming(), groupId, inviteId)
+          && incoming().invitedBy == request.auth.uid
+          && incoming().status == 'DIUNDANG'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(inviteId)
+          && isGroupAdmin(groupId)
+          && isValidPhoneInvite(incoming(), groupId, inviteId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().invitedBy == existing().invitedBy
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(inviteId) && isGroupAdmin(groupId);
+      }
+
+      // ---------- /groups/{groupId}/voiceBroadcasts/{broadcastId} ----------
+      match /voiceBroadcasts/{broadcastId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(broadcastId) && isGroupMember(groupId);
+        allow list: if isSignedIn() && resource.data.groupId == groupId && isGroupMember(groupId);
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(broadcastId)
+          && isGroupMember(groupId)
+          && isValidVoiceBroadcast(incoming(), groupId, broadcastId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(broadcastId) && isGroupAdmin(groupId);
+      }
+
+      // ---------- /groups/{groupId}/alerts/{alertId} ----------
+      match /alerts/{alertId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(alertId) && isGroupMember(groupId);
+        allow list: if isSignedIn() && resource.data.groupId == groupId && isGroupMember(groupId);
+        allow create: if isVerified()
+          && isValidId(groupId)
+          && isValidId(alertId)
+          && isGroupMember(groupId)
+          && isValidAlert(incoming(), groupId, alertId)
+          && incoming().senderId == request.auth.uid
+          && incoming().status == 'AKTIF'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(groupId)
+          && isValidId(alertId)
+          && isGroupAdmin(groupId)
+          && isValidAlert(incoming(), groupId, alertId)
+          && existing().status == 'AKTIF'
+          && incoming().status == 'DITANGANI'
+          && incoming().resolvedBy == request.auth.uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().senderId == existing().senderId
+          && incoming().level == existing().level
+          && incoming().updatedAt == request.time
+          && incoming().resolvedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+  }
+}

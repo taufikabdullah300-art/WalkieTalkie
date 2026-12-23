@@ -1,4 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User as FirebaseAuthUser } from 'firebase/auth';
+import { auth, getFirebaseErrorMessage } from './lib/firebase';
+import {
+  acquireSpeakerLockOnline,
+  approveJoinRequestOnline,
+  createGroupOnline,
+  createPhoneInviteOnline,
+  loadUserProfileOnline,
+  rejectJoinRequestOnline,
+  releaseSpeakerLockOnline,
+  removeMemberOnline,
+  requestJoinByInviteCodeOnline,
+  resolveAlertOnline,
+  saveUserProfileOnline,
+  sendAlertOnline,
+  sendVoiceBroadcastOnline,
+  signInWithGoogleOnline,
+  signOutOnline,
+  subscribeAlertsOnline,
+  subscribeGroupMembersOnline,
+  subscribeGroupOnline,
+  subscribeJoinRequestsOnline,
+  subscribeMyMembershipsOnline,
+  subscribePhoneInvitesOnline,
+  subscribeVoiceBroadcastsOnline,
+  toggleMemberAdminOnline,
+  updateMemberPresenceOnline,
+  type OnlineMembershipItem,
+} from './services/siagaFirestore';
 import type {
   ActiveSpeakerState,
   Alert,
@@ -11,6 +40,7 @@ import type {
   ScreenName,
   SiagaStoreState,
   User,
+  UserRole,
   VoiceBroadcast,
 } from './types/models';
 import { createInitialDemoState } from './data/demoSeed';
@@ -24,6 +54,7 @@ import {
 } from './utils/audioEngine';
 import { SplashScreen } from './screens/SplashScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
+import { CompleteProfileScreen } from './screens/CompleteProfileScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { CreateGroupScreen, JoinGroupScreen } from './screens/CreateJoinGroupScreens';
 import { GroupMainScreen } from './screens/GroupMainScreen';
@@ -35,6 +66,7 @@ import { AlertHistoryScreen, VoiceHistoryScreen } from './screens/HistoryScreens
 import { ProfileScreen, SettingsScreen } from './screens/ProfileSettingsScreens';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const STORAGE_KEY = 'siaga_talkie_demo_state_v1';
 const CHANNEL_NAME = 'siaga_talkie_sync_v1';
@@ -63,25 +95,47 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export default function App() {
+function SiagaTalkieApp() {
+  // Local Demo store
   const [store, setStore] = useState<SiagaStoreState>(loadInitialState);
   const [screen, setScreen] = useState<ScreenName>('splash');
   const [activeSpeaker, setActiveSpeaker] = useState<ActiveSpeakerState | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // Firebase Online state
+  const [fbReady, setFbReady] = useState(false);
+  const [fbAuthUser, setFbAuthUser] = useState<FirebaseAuthUser | null>(null);
+  const [fbProfile, setFbProfile] = useState<User | null>(null);
+  const [fbNeedsOnboarding, setFbNeedsOnboarding] = useState(false);
+  const [fbSavingProfile, setFbSavingProfile] = useState(false);
+
+  const [fbMemberships, setFbMemberships] = useState<OnlineMembershipItem[]>([]);
+  const [fbActiveGroupId, setFbActiveGroupId] = useState<string | null>(null);
+  const [fbActiveGroup, setFbActiveGroup] = useState<Group | null>(null);
+  const [fbGroupMembers, setFbGroupMembers] = useState<GroupMember[]>([]);
+  const [fbGroupUsers, setFbGroupUsers] = useState<User[]>([]);
+  const [fbJoinRequests, setFbJoinRequests] = useState<JoinRequest[]>([]);
+  const [fbPhoneInvites, setFbPhoneInvites] = useState<PhoneInvite[]>([]);
+  const [fbVoiceBroadcasts, setFbVoiceBroadcasts] = useState<VoiceBroadcast[]>([]);
+  const [fbAlerts, setFbAlerts] = useState<Alert[]>([]);
+  const [fbSpeaker, setFbSpeaker] = useState<ActiveSpeakerState | null>(null);
+
+  const isOnlineMode = Boolean(fbAuthUser);
 
   const tabIdRef = useRef<string>(makeId('tab'));
   const channelRef = useRef<BroadcastChannel | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const simTimerRef = useRef<number | null>(null);
   const stopSimAudioRef = useRef<(() => void) | null>(null);
+  const lastOnlineAlertIdRef = useRef<string | null>(null);
 
   const showToast = useCallback((type: ToastMessage['type'], text: string) => {
     setToast({ id: makeId('toast'), type, text });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4600);
   }, []);
 
-  // Persist to localStorage
+  // Persist local demo state & settings
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
@@ -90,7 +144,153 @@ export default function App() {
     }
   }, [store]);
 
-  // Cross-tab BroadcastChannel for live Mode Demo sync (PTT lock & emergency alert across tabs)
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFbAuthUser(user);
+      if (!user) {
+        setFbProfile(null);
+        setFbNeedsOnboarding(false);
+        setFbMemberships([]);
+        setFbActiveGroupId(null);
+        setFbActiveGroup(null);
+        setFbReady(true);
+        return;
+      }
+      try {
+        const profile = await loadUserProfileOnline(user.uid);
+        if (profile) {
+          setFbProfile(profile);
+          setFbNeedsOnboarding(false);
+        } else {
+          setFbProfile(null);
+          setFbNeedsOnboarding(true);
+        }
+      } catch (err) {
+        showToast('warning', getFirebaseErrorMessage(err));
+      } finally {
+        setFbReady(true);
+      }
+    });
+    return unsub;
+  }, [showToast]);
+
+  // Subscribe to current user's joined groups (memberships mirror)
+  const fbUid = fbAuthUser?.uid || null;
+  useEffect(() => {
+    if (!fbReady || !fbUid || !fbProfile) {
+      setFbMemberships([]);
+      return;
+    }
+    const unsub = subscribeMyMembershipsOnline(fbUid, (items) => {
+      setFbMemberships(items);
+    });
+    return unsub;
+  }, [fbReady, fbUid, fbProfile]);
+
+  // Subscribe to active group real-time streams (status, members, voices, alerts, invites)
+  const isOnlineAdmin = Boolean(
+    fbUid &&
+      fbGroupMembers.some((m) => m.userId === fbUid && m.role === 'admin')
+  );
+
+  useEffect(() => {
+    if (!fbReady || !fbUid || !fbProfile || !fbActiveGroupId) {
+      setFbActiveGroup(null);
+      setFbGroupMembers([]);
+      setFbGroupUsers([]);
+      setFbVoiceBroadcasts([]);
+      setFbAlerts([]);
+      setFbSpeaker(null);
+      return;
+    }
+
+    // Mark presence online
+    void updateMemberPresenceOnline(fbActiveGroupId, fbUid, true);
+
+    const unsubGroup = subscribeGroupOnline(fbActiveGroupId, (grp, speaker) => {
+      setFbActiveGroup(grp);
+      if (speaker && grp) {
+        setFbSpeaker({
+          groupId: grp.id,
+          userId: speaker.id,
+          userName: speaker.name,
+          userCallsign: speaker.callsign,
+          startedAt: Date.now(),
+        });
+      } else {
+        setFbSpeaker(null);
+      }
+    });
+
+    const unsubMembers = subscribeGroupMembersOnline(fbActiveGroupId, (members, users) => {
+      setFbGroupMembers(members);
+      setFbGroupUsers(users);
+    });
+
+    const unsubVoices = subscribeVoiceBroadcastsOnline(fbActiveGroupId, (items) => {
+      setFbVoiceBroadcasts(items);
+    });
+
+    const unsubAlerts = subscribeAlertsOnline(fbActiveGroupId, (items) => {
+      setFbAlerts(items);
+      const newest = items[0];
+      if (
+        newest &&
+        newest.status === 'AKTIF' &&
+        newest.senderId !== fbUid &&
+        lastOnlineAlertIdRef.current &&
+        lastOnlineAlertIdRef.current !== newest.id
+      ) {
+        setStore((cur) => {
+          playAlertSound(newest.level, cur.settings.speakerVolume);
+          triggerVibration(
+            newest.level === 'MERAH' ? [250, 100, 250, 100, 300] : [120, 60, 120],
+            cur.settings.vibrateEnabled
+          );
+          return cur;
+        });
+        const meta = getAlertMeta(newest.level);
+        showToast(
+          newest.level === 'MERAH'
+            ? 'danger'
+            : newest.level === 'KUNING'
+              ? 'warning'
+              : 'success',
+          `${meta.label} dari ${newest.senderName} (${newest.senderCallsign}): ${newest.note}`
+        );
+      }
+      if (newest) {
+        lastOnlineAlertIdRef.current = newest.id;
+      }
+    });
+
+    return () => {
+      lastOnlineAlertIdRef.current = null;
+      void updateMemberPresenceOnline(fbActiveGroupId, fbUid, false);
+      unsubGroup();
+      unsubMembers();
+      unsubVoices();
+      unsubAlerts();
+    };
+  }, [fbReady, fbUid, fbProfile, fbActiveGroupId, showToast]);
+
+  // Subscribe to Admin-only subcollections (joinRequests & phoneInvites)
+  useEffect(() => {
+    if (!fbReady || !fbUid || !fbActiveGroupId || !isOnlineAdmin) {
+      setFbJoinRequests([]);
+      setFbPhoneInvites([]);
+      return;
+    }
+    const unsubReq = subscribeJoinRequestsOnline(fbActiveGroupId, setFbJoinRequests);
+    const unsubInv = subscribePhoneInvitesOnline(fbActiveGroupId, setFbPhoneInvites);
+    return () => {
+      unsubReq();
+      unsubInv();
+    };
+  }, [fbReady, fbUid, fbActiveGroupId, isOnlineAdmin]);
+
+  // Cross-tab BroadcastChannel ONLY for Mode Demo local simulation
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(CHANNEL_NAME);
@@ -98,12 +298,11 @@ export default function App() {
 
     ch.onmessage = (event: MessageEvent<SyncMessage>) => {
       const msg = event.data;
-      if (!msg || msg.senderTabId === tabIdRef.current) return;
+      if (!msg || msg.senderTabId === tabIdRef.current || isOnlineMode) return;
 
       if (msg.type === 'STATE_UPDATE') {
         setStore((prev) => ({
           ...msg.state,
-          // Keep each tab's own logged-in user and active group view independent
           currentUserId: prev.currentUserId,
           activeGroupId: prev.activeGroupId,
           settings: prev.settings,
@@ -152,7 +351,7 @@ export default function App() {
       if (simTimerRef.current) window.clearTimeout(simTimerRef.current);
       stopSimAudioRef.current?.();
     };
-  }, [showToast]);
+  }, [showToast, isOnlineMode]);
 
   const commitStore = useCallback(
     (updater: (prev: SiagaStoreState) => SiagaStoreState, broadcast = true) => {
@@ -171,17 +370,54 @@ export default function App() {
     []
   );
 
-  const currentUser = store.users.find((u) => u.id === store.currentUserId) || null;
-  const activeGroup = store.groups.find((g) => g.id === store.activeGroupId) || null;
+  // Build home group summaries for online memberships
+  const fbHomeGroups: Group[] = fbMemberships.map((m) => ({
+    id: m.groupId,
+    name: m.groupName,
+    description: `Group keamanan online (${m.role === 'admin' ? 'Admin' : 'Anggota'})`,
+    area: m.groupArea,
+    inviteCode: fbActiveGroup?.id === m.groupId ? fbActiveGroup.inviteCode : 'ONLINE',
+    createdBy: '',
+    createdAt: m.joinedAt,
+    currentStatus: fbActiveGroup?.id === m.groupId ? fbActiveGroup.currentStatus : 'HIJAU',
+  }));
+
+  const fbHomeMembers: GroupMember[] = fbMemberships.map((m) => ({
+    id: `${m.groupId}-${m.userId}`,
+    groupId: m.groupId,
+    userId: m.userId,
+    role: m.role,
+    joinedAt: m.joinedAt,
+    isOnline: true,
+    lastSeenAt: m.updatedAt,
+    lastAlertLevel: 'HIJAU',
+  }));
+
+  const currentUser = isOnlineMode
+    ? fbProfile
+    : store.users.find((u) => u.id === store.currentUserId) || null;
+
+  const activeGroup = isOnlineMode
+    ? fbActiveGroup
+    : store.groups.find((g) => g.id === store.activeGroupId) || null;
+
+  const activeMembers = isOnlineMode ? fbGroupMembers : store.members;
+  const activeUsers = isOnlineMode ? fbGroupUsers : store.users;
+  const activeVoices = isOnlineMode ? fbVoiceBroadcasts : store.voiceBroadcasts;
+  const activeAlerts = isOnlineMode ? fbAlerts : store.alerts;
+  const activeJoinRequests = isOnlineMode ? fbJoinRequests : store.joinRequests;
+  const activePhoneInvites = isOnlineMode ? fbPhoneInvites : store.phoneInvites;
+  const currentSpeaker = isOnlineMode ? fbSpeaker : activeSpeaker;
+
   const isMemberOfActiveGroup = Boolean(
     currentUser &&
       activeGroup &&
-      store.members.some((m) => m.groupId === activeGroup.id && m.userId === currentUser.id)
+      activeMembers.some((m) => m.groupId === activeGroup.id && m.userId === currentUser.id)
   );
   const isAdminOfActiveGroup = Boolean(
     currentUser &&
       activeGroup &&
-      store.members.some(
+      activeMembers.some(
         (m) =>
           m.groupId === activeGroup.id &&
           m.userId === currentUser.id &&
@@ -203,8 +439,60 @@ export default function App() {
     [showToast]
   );
 
-  // Auth handlers
-  const handleLogin = (email: string, password: string): string | null => {
+  // ---------- Auth Handlers ----------
+  const handleGoogleLogin = async (): Promise<string | null> => {
+    try {
+      const cred = await signInWithGoogleOnline();
+      const profile = await loadUserProfileOnline(cred.user.uid);
+      if (profile) {
+        setFbProfile(profile);
+        setFbNeedsOnboarding(false);
+        showToast('success', `Terhubung online sebagai ${profile.fullName}`);
+        setScreen('home');
+      } else {
+        setFbNeedsOnboarding(true);
+        showToast('info', 'Login berhasil! Lengkapi profil singkat Anda.');
+      }
+      return null;
+    } catch (err) {
+      return getFirebaseErrorMessage(err);
+    }
+  };
+
+  const handleCompleteOnboarding = async (payload: {
+    fullName: string;
+    callsign: string;
+    whatsapp: string;
+    address: string;
+    area: string;
+    role: UserRole;
+  }): Promise<string | null> => {
+    if (!fbAuthUser) return 'Sesi login tidak ditemukan.';
+    setFbSavingProfile(true);
+    try {
+      await saveUserProfileOnline(
+        fbAuthUser.uid,
+        {
+          ...payload,
+          email: fbAuthUser.email || '',
+          photoUrl: fbAuthUser.photoURL || undefined,
+        },
+        true
+      );
+      const profile = await loadUserProfileOnline(fbAuthUser.uid);
+      setFbProfile(profile);
+      setFbNeedsOnboarding(false);
+      showToast('success', 'Profil online berhasil disimpan!');
+      setScreen('home');
+      return null;
+    } catch (err) {
+      return getFirebaseErrorMessage(err);
+    } finally {
+      setFbSavingProfile(false);
+    }
+  };
+
+  const handleLoginDemo = (email: string, password: string): string | null => {
     const found = store.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
     if (!found) return 'Email belum terdaftar di Mode Demo ini.';
     if (found.passwordLocal && found.passwordLocal !== password) {
@@ -217,7 +505,7 @@ export default function App() {
         m.userId === found.id ? { ...m, isOnline: true, lastSeenAt: new Date().toISOString() } : m
       ),
     }));
-    showToast('success', `Selamat datang kembali, ${found.fullName}`);
+    showToast('info', `Masuk Mode Demo sebagai ${found.fullName}`);
     setScreen('home');
     return null;
   };
@@ -232,34 +520,43 @@ export default function App() {
         m.userId === found.id ? { ...m, isOnline: true, lastSeenAt: new Date().toISOString() } : m
       ),
     }));
-    showToast('info', `Masuk sebagai ${found.fullName} (Mode Demo)`);
+    showToast('info', `Masuk sebagai ${found.fullName} (Mode Demo Lokal)`);
     setScreen('home');
   };
 
-  const handleRegister = (
+  const handleRegisterDemo = (
     payload: Omit<User, 'id' | 'createdAt'> & { passwordLocal: string }
   ): string | null => {
     const exists = store.users.some((u) => u.email.toLowerCase() === payload.email.toLowerCase());
     if (exists) return 'Email sudah terdaftar. Silakan gunakan email lain atau masuk.';
-
     const newUser: User = {
       ...payload,
       id: makeId('usr'),
       createdAt: new Date().toISOString(),
     };
-    // Auto-join default demo group? Better: stay clean on home with option to create or join,
-    // so new user experiences the real flow cleanly.
     commitStore((prev) => ({
       ...prev,
       users: [...prev.users, newUser],
       currentUserId: newUser.id,
     }));
-    showToast('success', `Akun ${newUser.callsign} berhasil dibuat!`);
+    showToast('success', `Akun demo ${newUser.callsign} berhasil dibuat!`);
     setScreen('home');
     return null;
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (isOnlineMode) {
+      if (fbActiveGroupId && fbUid) {
+        await updateMemberPresenceOnline(fbActiveGroupId, fbUid, false);
+      }
+      await signOutOnline();
+      setFbProfile(null);
+      setFbActiveGroupId(null);
+      setFbActiveGroup(null);
+      setScreen('login');
+      showToast('info', 'Anda telah keluar dari akun Google.');
+      return;
+    }
     const uid = store.currentUserId;
     commitStore((prev) => ({
       ...prev,
@@ -275,8 +572,33 @@ export default function App() {
     showToast('info', 'Anda telah keluar dari akun.');
   };
 
-  const handleSaveProfile = (updates: Partial<User>) => {
+  const handleSaveProfile = async (updates: Partial<User>) => {
     if (!currentUser) return;
+    if (isOnlineMode && fbAuthUser) {
+      try {
+        await saveUserProfileOnline(
+          fbAuthUser.uid,
+          {
+            fullName: updates.fullName || currentUser.fullName,
+            callsign: updates.callsign || currentUser.callsign,
+            role: updates.role || currentUser.role,
+            area: updates.area || currentUser.area,
+            whatsapp: updates.whatsapp || currentUser.whatsapp,
+            address: updates.address || currentUser.address,
+            email: currentUser.email,
+            photoUrl: updates.photoUrl ?? currentUser.photoUrl,
+          },
+          false
+        );
+        const refreshed = await loadUserProfileOnline(fbAuthUser.uid);
+        if (refreshed) setFbProfile(refreshed);
+        showToast('success', 'Profil online berhasil diperbarui.');
+        setScreen('home');
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+      }
+      return;
+    }
     commitStore((prev) => ({
       ...prev,
       users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, ...updates } : u)),
@@ -285,18 +607,29 @@ export default function App() {
     setScreen('home');
   };
 
-  // Group handlers
-  const handleCreateGroup = (payload: {
+  // ---------- Group Handlers ----------
+  const handleCreateGroup = async (payload: {
     name: string;
     description: string;
     area: string;
     photoUrl?: string;
-  }): Group => {
+  }): Promise<Group | null> => {
+    if (!currentUser) return null;
+    if (isOnlineMode) {
+      try {
+        const grp = await createGroupOnline(currentUser, payload);
+        setFbActiveGroupId(grp.id);
+        showToast('success', `Group online "${grp.name}" berhasil dibuat!`);
+        return grp;
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+        return null;
+      }
+    }
+
     const existingCodes = new Set(store.groups.map((g) => g.inviteCode));
     let inviteCode = generateInviteCode(6);
-    while (existingCodes.has(inviteCode)) {
-      inviteCode = generateInviteCode(6);
-    }
+    while (existingCodes.has(inviteCode)) inviteCode = generateInviteCode(6);
 
     const newGroup: Group = {
       id: makeId('grp'),
@@ -305,7 +638,7 @@ export default function App() {
       area: payload.area,
       photoUrl: payload.photoUrl,
       inviteCode,
-      createdBy: currentUser!.id,
+      createdBy: currentUser.id,
       createdAt: new Date().toISOString(),
       currentStatus: 'HIJAU',
     };
@@ -313,7 +646,7 @@ export default function App() {
     const newMember: GroupMember = {
       id: makeId('mem'),
       groupId: newGroup.id,
-      userId: currentUser!.id,
+      userId: currentUser.id,
       role: 'admin',
       joinedAt: new Date().toISOString(),
       isOnline: true,
@@ -332,27 +665,30 @@ export default function App() {
     return newGroup;
   };
 
-  const handleJoinByCode = (code: string): { ok: boolean; message: string } => {
+  const handleJoinByCode = async (code: string): Promise<{ ok: boolean; message: string }> => {
     if (!currentUser) return { ok: false, message: 'Silakan masuk terlebih dahulu.' };
-    const targetGroup = store.groups.find((g) => g.inviteCode.toUpperCase() === code.toUpperCase());
-    if (!targetGroup) {
-      return { ok: false, message: `Kode undangan "${code}" tidak ditemukan.` };
+    if (isOnlineMode) {
+      try {
+        const res = await requestJoinByInviteCodeOnline(currentUser, code);
+        showToast(res.ok ? 'success' : 'warning', res.message);
+        return res;
+      } catch (err) {
+        const msg = getFirebaseErrorMessage(err);
+        showToast('danger', msg);
+        return { ok: false, message: msg };
+      }
     }
+
+    const targetGroup = store.groups.find((g) => g.inviteCode.toUpperCase() === code.toUpperCase());
+    if (!targetGroup) return { ok: false, message: `Kode undangan "${code}" tidak ditemukan.` };
     const alreadyMember = store.members.some(
       (m) => m.groupId === targetGroup.id && m.userId === currentUser.id
     );
-    if (alreadyMember) {
-      return { ok: false, message: `Anda sudah menjadi anggota di ${targetGroup.name}.` };
-    }
+    if (alreadyMember) return { ok: false, message: `Anda sudah menjadi anggota di ${targetGroup.name}.` };
     const alreadyRequested = store.joinRequests.some(
       (r) => r.groupId === targetGroup.id && r.userId === currentUser.id && r.status === 'PENDING'
     );
-    if (alreadyRequested) {
-      return {
-        ok: false,
-        message: 'Permintaan bergabung Anda masih menunggu persetujuan Admin Group.',
-      };
-    }
+    if (alreadyRequested) return { ok: false, message: 'Permintaan Anda masih menunggu persetujuan Admin.' };
 
     const req: JoinRequest = {
       id: makeId('req'),
@@ -366,22 +702,27 @@ export default function App() {
       requestedAt: new Date().toISOString(),
       status: 'PENDING',
     };
-
-    commitStore((prev) => ({
-      ...prev,
-      joinRequests: [req, ...prev.joinRequests],
-    }));
-
+    commitStore((prev) => ({ ...prev, joinRequests: [req, ...prev.joinRequests] }));
     showToast('success', `Permintaan bergabung ke ${targetGroup.name} terkirim.`);
     return {
       ok: true,
-      message: `Permintaan bergabung ke "${targetGroup.name}" berhasil dikirim. Menunggu persetujuan Admin Group (bisa disetujui dari akun Admin di Mode Demo).`,
+      message: `Permintaan bergabung ke "${targetGroup.name}" berhasil dikirim (Mode Demo).`,
     };
   };
 
-  const handleApproveRequest = (requestId: string) => {
-    const req = store.joinRequests.find((r) => r.id === requestId);
-    if (!req) return;
+  const handleApproveRequest = async (requestId: string) => {
+    const req = activeJoinRequests.find((r) => r.id === requestId);
+    if (!req || !activeGroup) return;
+    if (isOnlineMode) {
+      try {
+        await approveJoinRequestOnline(activeGroup, req);
+        showToast('success', `${req.userName} disetujui masuk ke ${activeGroup.name}.`);
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+      }
+      return;
+    }
+
     commitStore((prev) => {
       const userExists = prev.users.some((u) => u.id === req.userId);
       const nextUsers = userExists
@@ -396,36 +737,33 @@ export default function App() {
               email: `${req.userCallsign.toLowerCase()}@siagatalkie.demo`,
               passwordLocal: 'demo123',
               address: 'Warga Terdaftar',
-              area: activeGroup?.area || 'Lingkungan',
+              area: activeGroup.area,
               photoUrl: req.userPhotoUrl,
               role: req.userRole,
               createdAt: new Date().toISOString(),
             },
           ];
-
       const alreadyMember = prev.members.some(
         (m) => m.groupId === req.groupId && m.userId === req.userId
       );
-      const nextMembers = alreadyMember
-        ? prev.members
-        : [
-            ...prev.members,
-            {
-              id: makeId('mem'),
-              groupId: req.groupId,
-              userId: req.userId,
-              role: 'member' as const,
-              joinedAt: new Date().toISOString(),
-              isOnline: true,
-              lastSeenAt: new Date().toISOString(),
-              lastAlertLevel: 'HIJAU' as const,
-            },
-          ];
-
       return {
         ...prev,
         users: nextUsers,
-        members: nextMembers,
+        members: alreadyMember
+          ? prev.members
+          : [
+              ...prev.members,
+              {
+                id: makeId('mem'),
+                groupId: req.groupId,
+                userId: req.userId,
+                role: 'member',
+                joinedAt: new Date().toISOString(),
+                isOnline: true,
+                lastSeenAt: new Date().toISOString(),
+                lastAlertLevel: 'HIJAU',
+              },
+            ],
         joinRequests: prev.joinRequests.map((r) =>
           r.id === requestId ? { ...r, status: 'APPROVED' } : r
         ),
@@ -434,8 +772,17 @@ export default function App() {
     showToast('success', `${req.userName} telah disetujui masuk ke group.`);
   };
 
-  const handleRejectRequest = (requestId: string) => {
-    const req = store.joinRequests.find((r) => r.id === requestId);
+  const handleRejectRequest = async (requestId: string) => {
+    const req = activeJoinRequests.find((r) => r.id === requestId);
+    if (isOnlineMode && activeGroup) {
+      try {
+        await rejectJoinRequestOnline(activeGroup.id, requestId);
+        if (req) showToast('info', `Permintaan ${req.userName} ditolak.`);
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+      }
+      return;
+    }
     commitStore((prev) => ({
       ...prev,
       joinRequests: prev.joinRequests.map((r) =>
@@ -445,7 +792,22 @@ export default function App() {
     if (req) showToast('info', `Permintaan ${req.userName} ditolak.`);
   };
 
-  const handleToggleAdmin = (memberId: string) => {
+  const handleToggleAdmin = async (memberId: string) => {
+    if (isOnlineMode && activeGroup) {
+      const target = fbGroupMembers.find((m) => m.id === memberId);
+      if (!target) return;
+      try {
+        await toggleMemberAdminOnline(
+          activeGroup,
+          target.userId,
+          target.role === 'admin' ? 'member' : 'admin'
+        );
+        showToast('success', 'Peran anggota di group diperbarui.');
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+      }
+      return;
+    }
     commitStore((prev) => ({
       ...prev,
       members: prev.members.map((m) =>
@@ -455,7 +817,16 @@ export default function App() {
     showToast('success', 'Peran anggota di group diperbarui.');
   };
 
-  const handleRemoveMember = (memberId: string) => {
+  const handleRemoveMember = async (memberId: string) => {
+    if (isOnlineMode && activeGroup) {
+      try {
+        await removeMemberOnline(activeGroup.id, memberId);
+        showToast('info', 'Anggota telah dikeluarkan dari group.');
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+      }
+      return;
+    }
     commitStore((prev) => ({
       ...prev,
       members: prev.members.filter((m) => m.id !== memberId),
@@ -463,14 +834,22 @@ export default function App() {
     showToast('info', 'Anggota telah dikeluarkan dari group.');
   };
 
-  const handleInviteByPhone = (phone: string): { ok: boolean; message: string } => {
+  const handleInviteByPhone = async (phone: string): Promise<{ ok: boolean; message: string }> => {
     if (!activeGroup || !currentUser) return { ok: false, message: 'Group tidak ditemukan.' };
-    const dup = store.phoneInvites.some(
-      (i) => i.groupId === activeGroup.id && i.phone === phone
-    );
-    if (dup) {
-      return { ok: false, message: 'Nomor HP ini sudah pernah diundang ke group ini.' };
+    if (isOnlineMode) {
+      try {
+        await createPhoneInviteOnline(activeGroup.id, currentUser, phone);
+        showToast('success', `Undangan online dicatat untuk ${phone}.`);
+        return {
+          ok: true,
+          message: `Undangan tersimpan! Bagikan kode ${activeGroup.inviteCode} atau QR Code ke WhatsApp ${phone}.`,
+        };
+      } catch (err) {
+        return { ok: false, message: getFirebaseErrorMessage(err) };
+      }
     }
+    const dup = store.phoneInvites.some((i) => i.groupId === activeGroup.id && i.phone === phone);
+    if (dup) return { ok: false, message: 'Nomor HP ini sudah pernah diundang.' };
     const inv: PhoneInvite = {
       id: makeId('inv'),
       groupId: activeGroup.id,
@@ -479,20 +858,29 @@ export default function App() {
       createdAt: new Date().toISOString(),
       status: 'DIUNDANG',
     };
-    commitStore((prev) => ({
-      ...prev,
-      phoneInvites: [inv, ...prev.phoneInvites],
-    }));
+    commitStore((prev) => ({ ...prev, phoneInvites: [inv, ...prev.phoneInvites] }));
     showToast('success', `Undangan dicatat untuk ${phone}.`);
     return {
       ok: true,
-      message: `Undangan Mode Demo berhasil dicatat untuk ${phone}. Kirim kode ${activeGroup.inviteCode} lewat WhatsApp.`,
+      message: `Undangan Mode Demo dicatat untuk ${phone}. Kirim kode ${activeGroup.inviteCode} lewat WhatsApp.`,
     };
   };
 
-  // PTT Walkie Talkie handlers
-  const handleStartSpeaking = (): boolean => {
+  // ---------- PTT Walkie Talkie Handlers ----------
+  const handleStartSpeaking = async (): Promise<boolean> => {
     if (!activeGroup || !currentUser) return false;
+    if (isOnlineMode) {
+      try {
+        const ok = await acquireSpeakerLockOnline(activeGroup.id, currentUser);
+        if (!ok) {
+          showToast('warning', 'Kanal sedang dipakai anggota lain, tunggu sebentar.');
+        }
+        return ok;
+      } catch (err) {
+        showToast('danger', getFirebaseErrorMessage(err));
+        return false;
+      }
+    }
     if (activeSpeaker && activeSpeaker.groupId === activeGroup.id && activeSpeaker.userId !== currentUser.id) {
       return false;
     }
@@ -515,10 +903,28 @@ export default function App() {
   const handleStopSpeaking = (payload: {
     durationSec: number;
     audioDataUrl?: string;
+    audioBlob?: Blob;
     isSimulated: boolean;
     note?: string;
   }) => {
     if (!activeGroup || !currentUser) return;
+    if (isOnlineMode) {
+      void releaseSpeakerLockOnline(activeGroup.id, currentUser.id);
+      void sendVoiceBroadcastOnline(activeGroup.id, currentUser, {
+        durationSec: payload.durationSec,
+        audioBlob: payload.audioBlob,
+        isSimulated: payload.isSimulated,
+        note: payload.note,
+      })
+        .then(() => {
+          showToast('success', `Siaran suara (${payload.durationSec} dtk) terkirim online.`);
+        })
+        .catch((err) => {
+          showToast('danger', getFirebaseErrorMessage(err));
+        });
+      return;
+    }
+
     setActiveSpeaker(null);
     channelRef.current?.postMessage({
       type: 'SPEAKER_STOP',
@@ -540,17 +946,19 @@ export default function App() {
       isSimulated: payload.isSimulated,
       note: payload.note,
     };
-
     commitStore((prev) => ({
       ...prev,
       voiceBroadcasts: [newBroadcast, ...prev.voiceBroadcasts],
     }));
-
     showToast('success', `Siaran suara (${payload.durationSec} dtk) terkirim ke ${activeGroup.name}.`);
   };
 
   const handleSimulateMemberSpeaking = () => {
     if (!activeGroup || !currentUser) return;
+    if (isOnlineMode) {
+      showToast('info', 'Dalam mode Online Firebase, anggota lain bisa langsung menekan PTT dari HP mereka.');
+      return;
+    }
     const otherMember = store.members.find(
       (m) => m.groupId === activeGroup.id && m.userId !== currentUser.id
     );
@@ -599,7 +1007,7 @@ export default function App() {
     }, 3200);
   };
 
-  // Alert handlers
+  // ---------- Alert Handlers ----------
   const handleSendAlert = (payload: {
     level: AlertLevel;
     note: string;
@@ -608,6 +1016,31 @@ export default function App() {
     locationLabel?: string;
   }) => {
     if (!activeGroup || !currentUser) return;
+    playAlertSound(payload.level, store.settings.speakerVolume);
+    triggerVibration(
+      payload.level === 'MERAH' ? [250, 90, 250, 90, 300] : [120, 60, 120],
+      store.settings.vibrateEnabled
+    );
+
+    if (isOnlineMode) {
+      void sendAlertOnline(activeGroup.id, currentUser, payload)
+        .then(() => {
+          const meta = getAlertMeta(payload.level);
+          showToast(
+            payload.level === 'MERAH'
+              ? 'danger'
+              : payload.level === 'KUNING'
+                ? 'warning'
+                : 'success',
+            `Alert online ${meta.shortLabel} (${meta.label}) terkirim ke seluruh anggota ${activeGroup.name}.`
+          );
+        })
+        .catch((err) => {
+          showToast('danger', getFirebaseErrorMessage(err));
+        });
+      return;
+    }
+
     const newAlert: Alert = {
       id: makeId('alrt'),
       groupId: activeGroup.id,
@@ -639,12 +1072,6 @@ export default function App() {
       ),
     }));
 
-    playAlertSound(payload.level, store.settings.speakerVolume);
-    triggerVibration(
-      payload.level === 'MERAH' ? [250, 90, 250, 90, 300] : [120, 60, 120],
-      store.settings.vibrateEnabled
-    );
-
     channelRef.current?.postMessage({
       type: 'ALERT_SENT',
       alert: newAlert,
@@ -665,6 +1092,17 @@ export default function App() {
 
   const handleResolveAlert = (alertId: string) => {
     if (!activeGroup || !currentUser || !isAdminOfActiveGroup) return;
+    if (isOnlineMode) {
+      void resolveAlertOnline(activeGroup.id, currentUser, alertId)
+        .then(() => {
+          playAlertSound('HIJAU', store.settings.speakerVolume);
+          showToast('success', 'Alert ditandai Sudah Ditangani. Status group kembali HIJAU.');
+        })
+        .catch((err) => {
+          showToast('danger', getFirebaseErrorMessage(err));
+        });
+      return;
+    }
     commitStore((prev) => ({
       ...prev,
       alerts: prev.alerts.map((a) =>
@@ -699,10 +1137,10 @@ export default function App() {
     if (!validUser) fresh.currentUserId = fresh.users[0].id;
     commitStore(() => fresh);
     showToast('success', 'Data Mode Demo telah dikembalikan ke awal.');
-    setScreen('home');
+    if (!isOnlineMode) setScreen('home');
   };
 
-  // Screen router
+  // ---------- Render Router ----------
   const renderScreen = () => {
     if (screen === 'splash') {
       return (
@@ -713,10 +1151,23 @@ export default function App() {
       );
     }
 
-    if (screen === 'register') {
+    if (fbAuthUser && fbNeedsOnboarding) {
+      return (
+        <CompleteProfileScreen
+          defaultName={fbAuthUser.displayName || 'Warga'}
+          email={fbAuthUser.email || ''}
+          photoUrl={fbAuthUser.photoURL || undefined}
+          saving={fbSavingProfile}
+          onSave={handleCompleteOnboarding}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (screen === 'register' && !isOnlineMode) {
       return (
         <RegisterScreen
-          onRegister={handleRegister}
+          onRegister={handleRegisterDemo}
           onBackToLogin={() => setScreen('login')}
         />
       );
@@ -726,7 +1177,8 @@ export default function App() {
       return (
         <LoginScreen
           demoUsers={store.users}
-          onLogin={handleLogin}
+          onGoogleLogin={handleGoogleLogin}
+          onLogin={handleLoginDemo}
           onQuickDemoLogin={handleQuickDemoLogin}
           onGoRegister={() => setScreen('register')}
         />
@@ -745,7 +1197,7 @@ export default function App() {
     if (screen === 'join-group') {
       return (
         <JoinGroupScreen
-          availableGroups={store.groups}
+          availableGroups={isOnlineMode ? [] : store.groups}
           onBack={() => setScreen('home')}
           onJoinByCode={handleJoinByCode}
         />
@@ -767,7 +1219,7 @@ export default function App() {
       return (
         <SettingsScreen
           settings={store.settings}
-          onBack={() => setScreen(activeGroup && isMemberOfActiveGroup ? 'home' : 'home')}
+          onBack={() => setScreen('home')}
           onUpdateSettings={handleUpdateSettings}
           onResetDemoData={handleResetDemoData}
           onCopyText={handleCopyText}
@@ -775,16 +1227,43 @@ export default function App() {
       );
     }
 
-    // Group-scoped screens require valid group membership
-    if (activeGroup && isMemberOfActiveGroup) {
+    const isGroupRoute =
+      screen === 'group-main' ||
+      screen === 'group-members' ||
+      screen === 'group-invite' ||
+      screen === 'voice-history' ||
+      screen === 'alert-history';
+
+    if (isOnlineMode && isGroupRoute && fbActiveGroupId && !fbActiveGroup) {
+      return (
+        <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-[#13171C] border border-[#252C35] rounded-3xl p-6 text-center space-y-4">
+            <div className="w-10 h-10 rounded-full border-2 border-emerald-500/30 border-t-emerald-400 animate-spin mx-auto" />
+            <div className="space-y-1">
+              <p className="text-base font-semibold text-white">Membuka Kanal Group...</p>
+              <p className="text-sm text-[#9BA5B4]">Menghubungkan data real-time dari Firebase.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScreen('home')}
+              className="w-full min-h-[44px] rounded-xl bg-[#1A2027] hover:bg-[#222A33] text-sm font-medium text-[#CBD5E1] cursor-pointer"
+            >
+              Kembali ke Beranda
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeGroup && (isOnlineMode ? Boolean(fbActiveGroup) : isMemberOfActiveGroup)) {
       if (screen === 'group-members') {
         return (
           <GroupMembersScreen
             group={activeGroup}
             currentUser={currentUser}
-            members={store.members}
-            users={store.users}
-            joinRequests={store.joinRequests}
+            members={activeMembers}
+            users={activeUsers}
+            joinRequests={activeJoinRequests}
             onBack={() => setScreen('group-main')}
             onOpenInvite={() => setScreen('group-invite')}
             onApproveRequest={handleApproveRequest}
@@ -800,7 +1279,7 @@ export default function App() {
           <InviteMembersScreen
             group={activeGroup}
             isAdmin={isAdminOfActiveGroup}
-            phoneInvites={store.phoneInvites}
+            phoneInvites={activePhoneInvites}
             onBack={() => setScreen('group-main')}
             onInviteByPhone={handleInviteByPhone}
             onCopyText={handleCopyText}
@@ -812,7 +1291,7 @@ export default function App() {
         return (
           <VoiceHistoryScreen
             group={activeGroup}
-            voiceBroadcasts={store.voiceBroadcasts}
+            voiceBroadcasts={activeVoices}
             settings={store.settings}
             onBack={() => setScreen('group-main')}
           />
@@ -823,7 +1302,7 @@ export default function App() {
         return (
           <AlertHistoryScreen
             group={activeGroup}
-            alerts={store.alerts}
+            alerts={activeAlerts}
             isAdmin={isAdminOfActiveGroup}
             onBack={() => setScreen('group-main')}
             onResolveAlert={handleResolveAlert}
@@ -832,7 +1311,7 @@ export default function App() {
       }
 
       if (screen === 'group-main') {
-        const pendingRequestCount = store.joinRequests.filter(
+        const pendingRequestCount = activeJoinRequests.filter(
           (r) => r.groupId === activeGroup.id && r.status === 'PENDING'
         ).length;
 
@@ -840,12 +1319,13 @@ export default function App() {
           <GroupMainScreen
             group={activeGroup}
             currentUser={currentUser}
-            members={store.members}
-            users={store.users}
-            voiceBroadcasts={store.voiceBroadcasts}
-            alerts={store.alerts}
+            isOnlineMode={isOnlineMode}
+            members={activeMembers}
+            users={activeUsers}
+            voiceBroadcasts={activeVoices}
+            alerts={activeAlerts}
             settings={store.settings}
-            activeSpeaker={activeSpeaker}
+            activeSpeaker={currentSpeaker}
             pendingRequestCount={pendingRequestCount}
             onBackHome={() => setScreen('home')}
             onOpenMembers={() => setScreen('group-members')}
@@ -866,11 +1346,16 @@ export default function App() {
     return (
       <HomeScreen
         currentUser={currentUser}
-        groups={store.groups}
-        members={store.members}
-        alerts={store.alerts}
+        isOnlineMode={isOnlineMode}
+        groups={isOnlineMode ? fbHomeGroups : store.groups}
+        members={isOnlineMode ? fbHomeMembers : store.members}
+        alerts={activeAlerts}
         onOpenGroup={(groupId) => {
-          commitStore((prev) => ({ ...prev, activeGroupId: groupId }), false);
+          if (isOnlineMode) {
+            setFbActiveGroupId(groupId);
+          } else {
+            commitStore((prev) => ({ ...prev, activeGroupId: groupId }), false);
+          }
           setScreen('group-main');
         }}
         onCreateGroup={() => setScreen('create-group')}
@@ -887,5 +1372,13 @@ export default function App() {
       {renderScreen()}
       <OfflineIndicator />
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <SiagaTalkieApp />
+    </ErrorBoundary>
   );
 }

@@ -1,0 +1,568 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public display profile for neighborhood members (non-PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "callsign": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Warga", "Satpam", "Ketua RT", "Admin", "Lainnya"]
+        },
+        "area": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "fullName", "callsign", "role", "area", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document owned exclusively by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^08[1-9][0-9]{6,11}$"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "whatsapp", "address", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Mirror index of groups a user belongs to for scoped home queries.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "groupArea": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "userId", "groupName", "groupArea", "role", "joinedAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-match 6-character lookup document mapping invite codes to groups.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "groupArea": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["inviteCode", "groupId", "groupName", "groupArea", "createdBy", "createdAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Walkie talkie community group storing safety status and active PTT lock.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "area": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "currentStatus": {
+          "type": "string",
+          "enum": ["HIJAU", "KUNING", "MERAH"]
+        },
+        "activeAlertId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activeSpeakerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activeSpeakerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "activeSpeakerCallsign": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "activeSpeakerUntil": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "name", "description", "area", "inviteCode", "createdBy", "currentStatus", "createdAt", "updatedAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Authoritative group membership and per-group RBAC role.",
+      "type": "object",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "callsign": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["Warga", "Satpam", "Ketua RT", "Admin", "Lainnya"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "lastAlertLevel": {
+          "type": "string",
+          "enum": ["HIJAU", "KUNING", "MERAH"]
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["memberId", "groupId", "userId", "fullName", "callsign", "userRole", "role", "isOnline", "lastAlertLevel", "lastSeenAt", "joinedAt", "updatedAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Pending membership request validated by matching the group invite code.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "userCallsign": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["Warga", "Satpam", "Ketua RT", "Admin", "Lainnya"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"]
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "groupId", "userId", "userName", "userCallsign", "userRole", "inviteCode", "status", "requestedAt", "updatedAt"]
+    },
+    "PhoneInvite": {
+      "title": "PhoneInvite",
+      "description": "Admin-managed WhatsApp phone number invitation log.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^08[1-9][0-9]{6,11}$"
+        },
+        "invitedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invitedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DIUNDANG", "BERGABUNG"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["inviteId", "groupId", "phone", "invitedBy", "invitedByName", "status", "createdAt", "updatedAt"]
+    },
+    "VoiceBroadcast": {
+      "title": "VoiceBroadcast",
+      "description": "Voice transmission metadata inside a group.",
+      "type": "object",
+      "properties": {
+        "broadcastId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "senderCallsign": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "senderPhotoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "audioUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "isSimulated": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["broadcastId", "groupId", "senderId", "senderName", "senderCallsign", "durationSec", "isSimulated", "createdAt"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "Neighborhood safety alert (HIJAU, KUNING, MERAH) inside a group.",
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "senderCallsign": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "senderPhotoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "level": {
+          "type": "string",
+          "enum": ["HIJAU", "KUNING", "MERAH"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "locationLabel": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["AKTIF", "DITANGANI"]
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resolvedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["alertId", "groupId", "senderId", "senderName", "senderCallsign", "level", "note", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public non-PII user display metadata."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII document (email, whatsapp, address) restricted to owner."
+    },
+    "/users/{userId}/memberships/{groupId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Per-user list of joined groups so HomeScreen never scans all groups."
+    },
+    "/inviteCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Exact-get lookup table mapping 6-char invite code to groupId without exposing group list."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Group metadata, current safety status, and real-time PTT speaker mutex."
+    },
+    "/groups/{groupId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Group members and per-group RBAC roles (admin/member)."
+    },
+    "/groups/{groupId}/joinRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Join requests submitted with a matching 6-character invite code."
+    },
+    "/groups/{groupId}/phoneInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/PhoneInvite" },
+      "description": "Admin-managed WhatsApp phone invite records."
+    },
+    "/groups/{groupId}/voiceBroadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/VoiceBroadcast" },
+      "description": "Voice broadcast logs inside a group (member-only)."
+    },
+    "/groups/{groupId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/Alert" },
+      "description": "Safety alerts (HIJAU, KUNING, MERAH) inside a group (member-only)."
+    }
+  }
+}

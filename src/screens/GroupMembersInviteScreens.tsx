@@ -66,7 +66,7 @@ export function GroupMembersScreen({
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -255,7 +255,7 @@ interface InviteMembersScreenProps {
   isAdmin: boolean;
   phoneInvites: PhoneInvite[];
   onBack: () => void;
-  onInviteByPhone: (phone: string) => { ok: boolean; message: string };
+  onInviteByPhone: (phone: string) => { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -280,7 +280,7 @@ export function InviteMembersScreen({
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleSubmitPhone = (e: FormEvent) => {
+  const handleSubmitPhone = async (e: FormEvent) => {
     e.preventDefault();
     if (!isValidIndonesianPhone(phone)) {
       setFeedback({
@@ -289,14 +289,14 @@ export function InviteMembersScreen({
       });
       return;
     }
-    const res = onInviteByPhone(normalizeIndonesianPhone(phone));
+    const res = await onInviteByPhone(normalizeIndonesianPhone(phone));
     setFeedback(res);
     if (res.ok) setPhone('');
   };
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center gap-3">
           <button
             type="button"

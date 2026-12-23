@@ -81,7 +81,7 @@ export function ProfileScreen({ user, onBack, onSaveProfile, onLogout }: Profile
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-2xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -268,7 +268,7 @@ export function SettingsScreen({
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F3F6F9] pb-12">
-      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D]">
+      <header className="sticky top-0 z-30 bg-[#0B0D10]/95 backdrop-blur-md border-b border-[#1E252D] pt-safe">
         <div className="max-w-3xl mx-auto px-4 h-16 flex items-center gap-3">
           <button
             type="button"
@@ -462,16 +462,16 @@ npx cap open android`}
             <div>
               <h2 className="text-base font-bold text-white">Status Koneksi Firebase</h2>
               <p className="text-xs text-[#9BA5B4] mt-0.5 leading-relaxed">
-                Saat ini berjalan dalam <strong className="text-amber-300">Mode Demo Lokal</strong> (penyimpanan browser + sinkronisasi antar tab). Untuk online antar HP nyata, hubungkan Firebase Authentication, Cloud Firestore, Firebase Storage, dan FCM.
+                <strong className="text-emerald-400">Firebase Online Terhubung</strong> — masuk dengan tombol <strong>Masuk Online dengan Google</strong> untuk undang anggota, gabung kode/QR, suara walkie-talkie, dan alert real-time antar HP.
               </p>
             </div>
           </div>
 
           <div className="text-xs text-[#CBD5E1] space-y-1.5 bg-[#0B0D10] border border-[#252C35] rounded-2xl p-4">
-            <p className="font-semibold text-white">Langkah menghubungkan Firebase:</p>
-            <p>1. Buat proyek di console.firebase.google.com, lalu aktifkan Auth (Email), Firestore, Storage, dan FCM.</p>
-            <p>2. Untuk web preview: isi konfigurasi di file <span className="font-mono text-emerald-400">src/services/firebaseConfig.ts</span>.</p>
-            <p>3. Untuk build Android Kotlin Jetpack Compose: unduh <span className="font-mono text-emerald-400">google-services.json</span> ke folder <span className="font-mono">app/</span> dan terapkan aturan keamanan di bawah.</p>
+            <p className="font-semibold text-white">Catatan untuk Aplikasi Android (.apk):</p>
+            <p>1. Pastikan Anda <strong>push / sync ulang ke GitHub</strong> setelah pembaruan Firebase ini, lalu unduh APK terbaru dari tab <strong>Actions</strong>.</p>
+            <p>2. Untuk upload file suara asli antar HP, aktifkan <strong>Firebase Storage</strong> di proyek <span className="font-mono text-emerald-400">strange-element-x4flp</span> pada Firebase Console.</p>
+            <p>3. Anda dapat meninjau dan memperkuat aturan keamanan di file <span className="font-mono text-emerald-400">firestore.rules</span> sebelum membagikan aplikasi ke publik luas.</p>
           </div>
 
           <div className="flex items-center justify-between gap-2">

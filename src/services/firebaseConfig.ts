@@ -19,16 +19,15 @@
  * 4. Ubah `IS_FIREBASE_CONNECTED` menjadi `true` setelah adapter Firebase diaktifkan.
  */
 
-export const IS_FIREBASE_CONNECTED = false;
+export const IS_FIREBASE_CONNECTED = true;
 
 export const firebaseConfig = {
-  // GANTI DENGAN KONFIGURASI PROYEK FIREBASE ANDA
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'ISI_API_KEY_FIREBASE_ANDA',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'siaga-talkie-anda.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'siaga-talkie-anda',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'siaga-talkie-anda.appspot.com',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:000000000000:web:xxxxxxxxxxxx',
+  projectId: 'strange-element-x4flp',
+  authDomain: 'strange-element-x4flp.firebaseapp.com',
+  storageBucket: 'strange-element-x4flp.firebasestorage.app',
+  messagingSenderId: '19094716855',
+  appId: '1:19094716855:web:6d06aa33e8f04053e2a832',
+  // Konfigurasi lengkap aktif otomatis dari file firebase-applet-config.json
 };
 
 /**
