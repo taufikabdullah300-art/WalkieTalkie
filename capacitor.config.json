@@ -1,0 +1,13 @@
+{
+  "appId": "id.siagatalkie.app",
+  "appName": "Siaga Talkie",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0B0D10",
+    "allowMixedContent": false
+  }
+}

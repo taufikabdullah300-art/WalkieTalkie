@@ -1,0 +1,6 @@
+{
+  "name": "Siaga Talkie",
+  "description": "Aplikasi walkie talkie dan peringatan keamanan lingkungan untuk grup komunitas dengan tombol PTT besar, alert Hijau/Kuning/Merah, kode undangan QR, dan riwayat suara.",
+  "requestFramePermissions": ["microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
